@@ -25,6 +25,7 @@
         <button class="nav-item active" data-view="dashboard">Tổng quan phiên</button>
         <button class="nav-item" data-view="students">Danh sách người tham gia</button>
         <button class="nav-item" data-view="schedule">Lịch & phiên điểm danh</button>
+        <button class="nav-item" data-view="location">Vị trí điểm danh</button>
         <button class="nav-item" data-view="settings">Vị trí & cấu hình</button>
         <button class="nav-item" data-view="data">Quản lý dữ liệu</button>
         <button class="nav-item" data-view="audit">Nhật ký thay đổi</button>
@@ -69,6 +70,12 @@
           <label>Sáng: mở<input type="time" name="morning_open" required></label><label>Sáng: hết giờ đúng giờ<input type="time" name="morning_deadline" required></label>
           <label>Chiều: mở<input type="time" name="afternoon_open" required></label><label>Chiều: hết giờ đúng giờ<input type="time" name="afternoon_deadline" required></label></div><button class="primary">Lưu khung giờ mặc định</button></form>
       </section>
+      <section id="locationView" class="view" hidden>
+        <form id="locationForm" class="panel"><h2>Vị trí điểm danh của nhóm</h2><p class="muted">Nhập tọa độ hoặc lấy GPS tại nơi tổ chức. Vị trí mới dùng cho các phiên tạo sau; chọn bên dưới nếu cần áp dụng ngay cho các phiên chưa kết thúc. Các lượt đã ghi nhận giữ nguyên thông tin vị trí tại thời điểm gửi.</p>
+          <div class="form-grid"><label>Vĩ độ<input type="number" name="latitude" step="any" min="-90" max="90" required></label><label>Kinh độ<input type="number" name="longitude" step="any" min="-180" max="180" required></label><label>Bán kính cho phép (m)<input type="number" name="radius" step="any" min="1" max="100000" required></label><label>Sai số GPS tối đa (m)<input type="number" name="max_accuracy" step="any" min="1" max="100000" required></label></div>
+          <button type="button" id="locateManagerButton">Lấy GPS tại vị trí đang đứng</button><p id="managerLocationInfo" class="muted"></p><label class="checkbox"><input type="checkbox" name="apply_current">Áp dụng vị trí/bán kính mới cho các phiên chưa kết thúc</label><button class="primary" type="submit">Lưu vị trí</button>
+        </form>
+      </section>
       <section id="settingsView" class="view" hidden>
         <form id="settingsForm" class="panel"><div class="section-heading"><div><h2>Cài đặt nhóm & vị trí</h2><p class="muted">Cấu hình được áp dụng sau khi lưu, không cần cập nhật lại ứng dụng.</p></div><button type="button" id="newClassButton">Tạo nhóm mới</button></div>
           <div class="form-grid"><label>Tên nhóm<input name="name" required maxlength="250"></label><label>Mã liên kết nhóm<input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="lop-hoc"></label></div>
@@ -89,7 +96,7 @@
         <p class="muted">Các nút sẽ mở bản xem trước số lượng dữ liệu trước khi xác nhận. Dữ liệu đã xóa không khôi phục trực tiếp trong ứng dụng.</p>
       </section>
       <section id="viewersView" class="view" hidden>
-        <div class="panel"><h2>Tài khoản quản lý nhóm</h2><p class="muted">Xem Tổng quan nhóm được giao. Admin có thể cấp thêm quyền nhập danh sách và chỉnh lịch; các thao tác quản trị khác dành cho admin.</p><button id="createViewerButton" class="primary">Cấp tài khoản người quản lý nhóm</button><button id="checkViewerAuthButton">Kiểm tra kết nối Supabase</button><div id="viewerAccounts" class="table-scroll"></div></div>
+        <div class="panel"><h2>Tài khoản quản lý nhóm</h2><p class="muted">Xem Tổng quan nhóm được giao. Admin có thể cấp thêm quyền nhập danh sách, chỉnh lịch và vị trí điểm danh; các thao tác quản trị khác dành cho admin.</p><button id="createViewerButton" class="primary">Cấp tài khoản người quản lý nhóm</button><button id="checkViewerAuthButton">Kiểm tra kết nối Supabase</button><div id="viewerAccounts" class="table-scroll"></div></div>
       </section>
       <section id="accountView" class="view" hidden><form id="passwordForm" class="panel narrow"><h2>Đổi mật khẩu quản trị</h2><label>Mật khẩu mới<input name="password" type="password" minlength="12" autocomplete="new-password" required></label><label>Nhập lại mật khẩu<input name="confirmation" type="password" minlength="12" autocomplete="new-password" required></label><p class="muted">Sau khi đổi mật khẩu, đăng nhập lại. Nếu quên mật khẩu, quản trị project có thể đặt lại trong Supabase Authentication.</p><button class="primary" type="submit">Đổi mật khẩu</button></form></section>
     </main>

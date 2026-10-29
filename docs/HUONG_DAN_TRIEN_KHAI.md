@@ -23,6 +23,7 @@ Có hai cách, chọn một:
 3. `migrations/003_class_viewers.sql` — vai trò tài khoản và quyền xem theo nhóm; tài khoản cũ giữ vai trò admin.
 4. `migrations/004_class_viewers_security.sql` — giới hạn đọc Supabase theo vai trò/nhóm được giao.
 5. `migrations/005_group_permissions.sql` — quyền nhập danh sách/chỉnh lịch theo nhóm, mặc định tắt.
+6. `migrations/006_location_permission.sql` — quyền chỉnh vị trí theo nhóm, mặc định tắt.
 
 **Qua máy tính:**
 
@@ -136,7 +137,7 @@ Tọa độ/bán kính mặc định giữ từ repo: 13.993095, 107.997195, 100
 
 ## Tài khoản quản lý nhóm và quyền được cấp
 
-Admin mở **Tài khoản quản lý nhóm → Cấp tài khoản người quản lý nhóm**, nhập email, mật khẩu ít nhất 12 ký tự và chọn nhóm. Bạn tự chuyển thông tin đăng nhập cho người quản lý nhóm; ứng dụng không gửi email và không lưu mật khẩu trong bảng/nhật ký. Người quản lý nhóm đăng nhập ở `/admin`, xem Tổng quan nhóm được giao, lọc ngày/phiên, tìm kiếm và xem chi tiết. Admin có thể cấp thêm quyền nhập danh sách và chỉnh lịch theo hướng dẫn dưới đây. Không có quyền xuất CSV, sửa/duyệt/gán kết quả, quản lý vị trí hoặc xóa dữ liệu. Nhập danh sách/chỉnh lịch chỉ mở khi được admin cấp quyền tương ứng. Không tự đổi mật khẩu; admin cấp lại khi cần.
+Admin mở **Tài khoản quản lý nhóm → Cấp tài khoản người quản lý nhóm**, nhập email, mật khẩu ít nhất 12 ký tự và chọn nhóm. Bạn tự chuyển thông tin đăng nhập cho người quản lý nhóm; ứng dụng không gửi email và không lưu mật khẩu trong bảng/nhật ký. Người quản lý nhóm đăng nhập ở `/admin`, xem Tổng quan nhóm được giao, lọc ngày/phiên, tìm kiếm và xem chi tiết. Admin có thể cấp thêm quyền nhập danh sách, chỉnh lịch và vị trí theo hướng dẫn dưới đây. Không có quyền xuất CSV, sửa/duyệt/gán kết quả, quản lý tài khoản hoặc xóa dữ liệu. Nhập danh sách/chỉnh lịch chỉ mở khi được admin cấp quyền tương ứng. Không tự đổi mật khẩu; admin cấp lại khi cần.
 
 **Cấu hình khóa để tạo/cấp lại mật khẩu:**
 
@@ -144,7 +145,7 @@ Admin mở **Tài khoản quản lý nhóm → Cấp tài khoản người quả
 2. Mở Vercel project → Settings → Environment Variables, thêm tên `SUPABASE_SERVICE_ROLE_KEY` với giá trị khóa đó, chọn **Production** (và Preview nếu bạn dùng môi trường này).
 3. Redeploy deployment mới nhất để server nhận biến. Không đưa khóa vào frontend, Git hoặc chat.
 4. Trong **Tài khoản quản lý nhóm**, bấm **Kiểm tra kết nối Supabase** để kiểm tra quyền khóa server bằng yêu cầu chỉ đọc. Nút này không tạo tài khoản, không thay đổi dữ liệu và chỉ admin dùng được.
-5. Chạy đủ migrations 003, 004 và 005 trước khi cấp tài khoản (`npm run migrate` tự bỏ qua phiên bản đã áp dụng). Nếu dùng SQL Editor thì chạy các file theo thứ tự. Thiếu migration sẽ bị chặn cấp tài khoản; thiếu khóa sẽ có thông báo cấu hình server.
+5. Chạy đủ migrations 003, 004, 005 và 006 trước khi cấp tài khoản (`npm run migrate` tự bỏ qua phiên bản đã áp dụng). Nếu dùng SQL Editor thì chạy các file theo thứ tự. Thiếu migration sẽ bị chặn cấp tài khoản; thiếu khóa sẽ có thông báo cấu hình server.
 
 Trong danh sách tài khoản, admin có **Giao / đổi nhóm**, **Khóa / mở khóa**, **Cấp lại mật khẩu**. Chọn “Không giao nhóm” để thu hồi quyền xem mà giữ tài khoản. Việc khóa/gỡ/chuyển nhóm được kiểm tra lại ở mỗi API; nếu đang xem nhóm vừa bị thu hồi, yêu cầu tiếp theo bị chặn và cần đăng nhập lại. Nội dung đã tải trước đó không thể thu hồi khỏi máy người dùng. Cấp lại mật khẩu không hứa hẹn hủy ngay access token cũ; nếu cần chặn ngay, khóa tài khoản trước.
 
@@ -159,7 +160,7 @@ Sau khi chạy migration 005, tài khoản cũ vẫn giữ quyền chỉ xem. Ad
 - **Cho nhập và đồng bộ danh sách**: mở Danh sách người tham gia, tải mẫu CSV, xem trước Excel/CSV/dán bảng, nhập thêm/thay thế và đồng bộ vào phiên của đúng nhóm. Không mở quyền sửa/thêm từng người bằng tay.
 - **Cho chỉnh lịch ngày và khung giờ mặc định**: mở Lịch & phiên điểm danh, chỉnh giờ riêng ngày hoặc bốn mốc mặc định. Không mở quyền GPS/bán kính/tên/mã nhóm, hủy/mở lại ngày nghỉ hay sửa kết quả điểm danh.
 
-Khi cấp mới/giao lại nhóm, admin cũng có hai ô quyền. Giao sang nhóm khác không tự mang quyền từ nhóm cũ; lựa chọn quyền mới mặc định tắt. Khóa/gỡ/bỏ quyền được kiểm tra lại ở API và trước ghi dữ liệu trong transaction.
+Khi cấp mới/giao lại nhóm, admin cũng có ba ô quyền. Giao sang nhóm khác không tự mang quyền từ nhóm cũ; lựa chọn quyền mới mặc định tắt. Khóa/gỡ/bỏ quyền được kiểm tra lại ở API và trước ghi dữ liệu trong transaction.
 
 Nhập danh sách: chọn đúng nhóm → chọn/dán file → xem trước tên nhóm, số người, phạm vi thêm/thay thế → xác nhận. Chuyển nhóm xóa bản xem trước cũ. Phiên đã có lượt gửi giữ danh sách lịch sử; đồng bộ là thao tác xác nhận riêng, cần chọn phiên trong Tổng quan trước.
 
@@ -204,3 +205,9 @@ Bấm **Kiểm tra kết nối Supabase** trước khi thử tạo lại. Kết 
 | Tên có dấu nhưng không khớp | So lại dấu/thứ tự từ, tên danh sách phiên, mục tên trùng |
 | Có tên trong nhóm nhưng Tổng quan hiện Tất cả (0) | Bản mới tự phục hồi danh sách phiên rỗng khi làm mới dashboard, không cần migration hoặc điểm danh lại. Kiểm tra nhóm đang chọn trùng nhóm đã nhập danh sách; nếu phiên đã có danh sách nhưng thiếu người tham gia mới, dùng Đồng bộ danh sách |
 | Điểm danh bị GPS từ chối sau đổi vị trí | Bấm Quét lại để tải cấu hình mới và lấy vị trí mới |
+
+## Bật quyền chỉnh vị trí điểm danh (29/10/2026)
+
+Chạy migration 006 trước khi triển khai mã mới. Tài khoản hiện có không tự được cấp quyền GPS. Admin vào **Tài khoản quản lý nhóm → Cấp quyền**, chọn nhóm, bật **Cho chỉnh vị trí điểm danh** rồi lưu. Người quản lý đăng nhập lại để tải quyền mới, mở **Vị trí điểm danh**, nhập tọa độ hoặc dùng **Lấy GPS tại vị trí đang đứng**, chỉnh bán kính và sai số GPS tối đa, rồi **Lưu vị trí**. Quyền này độc lập với nhập danh sách và chỉnh lịch.
+
+Mặc định vị trí mới dùng cho phiên tạo sau. Tích **Áp dụng vị trí/bán kính mới cho các phiên chưa kết thúc** để cập nhật cả phiên còn hoạt động và chưa hết thời hạn nhận. Phiên đã kết thúc/hủy và thông tin GPS của các lượt đã ghi nhận được giữ nguyên. Người tham gia đang mở trang cần bấm Quét lại để tải cấu hình mới. Mọi thay đổi có nhật ký. API chỉ cho sửa bốn trường GPS trong nhóm được giao; không mở quyền tên/mã nhóm, lịch, tài khoản, kết quả hay xóa dữ liệu.

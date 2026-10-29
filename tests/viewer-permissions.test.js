@@ -35,7 +35,7 @@ test('Lớp trưởng chỉ thấy lớp được giao, không đọc được d
 test('Lớp trưởng không gọi được API sửa/xóa/duyệt, export, nhật ký hoặc tự cấp quyền',async()=>{
   const f=await fixture();try{
     for(const action of ['students','audit','export','template','viewers','deletion-preview','viewer-auth-status'])assert.equal((await f.request(action,{class_id:f.c.id})).statusCode,403,action);
-    for(const action of ['save-class','save-schedule','preview-import','import','reconcile','review-reason','resolve-device','save-student','sync-roster','manual-attendance','delete-data','change-password','save-viewer']){
+    for(const action of ['save-location','save-class','save-schedule','preview-import','import','reconcile','review-reason','resolve-device','save-student','sync-roster','manual-attendance','delete-data','change-password','save-viewer']){
       assert.equal((await f.request(action,{}, {class_id:f.c.id,user_id:f.viewer.user_id,role:'admin',enabled:true})).statusCode,403,action);
     }
     assert.equal((await f.db.query('SELECT count(*) FROM attendance_attempts')).rows[0].count,2);
@@ -79,7 +79,7 @@ test('RLS lọc đúng lớp dù truy vấn Supabase không có bộ lọc; khó
   const f=await fixture();try{
     await f.db.engine.exec(`CREATE SCHEMA auth;CREATE ROLE anon;CREATE ROLE authenticated;CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;`);
     for(const file of ['002_supabase_security.sql','004_class_viewers_security.sql'])await f.db.engine.exec(await fs.readFile(path.join(__dirname,'../migrations',file),'utf8'));
-    await f.db.query('UPDATE class_viewers SET can_import_roster=true,can_edit_schedule=true WHERE user_id=$1',[f.viewer.user_id]);
+    await f.db.query('UPDATE class_viewers SET can_import_roster=true,can_edit_schedule=true,can_edit_location=true WHERE user_id=$1',[f.viewer.user_id]);
     await f.db.engine.exec(`SET request.jwt.claim.sub='${f.viewer.user_id}'; SET ROLE authenticated;`);
     assert.equal((await f.db.engine.query('SELECT * FROM attendance_attempts')).rows.length,1);
     assert.ok((await f.db.engine.query('SELECT * FROM sessions')).rows.every(s=>s.class_id===f.c.id));
@@ -196,5 +196,57 @@ test('Quyền được kiểm tra lại trong transaction nếu thu hồi sau b�
     await assert.rejects(()=>store.saveDefaultSchedule(f.db,{class_id:f.c.id,morning_open:'07:30',morning_deadline:'08:30',afternoon_open:'13:30',afternoon_deadline:'14:00'},actor.user_id),e=>e.status===403);
     await f.db.query('UPDATE admin_users SET enabled=false WHERE user_id=$1',[actor.user_id]);
     await assert.rejects(()=>store.importStudents(f.db,f.c.id,[{name:'Không được nhập'}],'replace',actor.user_id),e=>e.status===403);
+  }finally{await f.db.close();}
+});
+
+test('Quyền vị trí độc lập: chỉ sửa GPS nhóm được giao, không đổi cấu hình khác',async()=>{
+  const f=await fixture();try{
+    const initial=(await listViewers(f.db,f.admin))[0].classes[0];assert.equal(initial.can_edit_location,false);
+    const input={class_id:f.c.id,latitude:14,longitude:108,radius:200,max_accuracy:80,apply_current:false};
+    assert.equal((await f.request('save-location',{},input)).statusCode,403);
+    await saveViewer(f.db,{operation:'permissions',user_id:f.viewer.user_id,class_id:f.c.id,can_edit_location:true},f.admin);
+    const visible=(await f.request('classes')).json[0];assert.equal(visible.can_edit_location,true);assert.equal(Number(visible.latitude),Number(f.c.latitude));
+    const before=(await f.db.query('SELECT * FROM classes WHERE id=$1',[f.c.id])).rows[0];
+    const sessions=(await f.db.query('SELECT * FROM sessions ORDER BY id')).rows;
+    const other=(await f.db.query('SELECT * FROM classes WHERE id=$1',[f.other.id])).rows[0];
+    const result=await f.request('save-location',{},input);assert.equal(result.statusCode,200);assert.equal(result.json.updated_sessions,0);
+    const after=(await f.db.query('SELECT * FROM classes WHERE id=$1',[f.c.id])).rows[0];
+    for(const key of Object.keys(before))if(!['latitude','longitude','radius','max_accuracy','revision'].includes(key))assert.deepEqual(after[key],before[key],key);
+    assert.equal(after.revision,before.revision+1);assert.equal(Number(after.radius),200);
+    assert.deepEqual((await f.db.query('SELECT * FROM sessions ORDER BY id')).rows,sessions);
+    assert.deepEqual((await f.db.query('SELECT * FROM classes WHERE id=$1',[f.other.id])).rows[0],other);
+    assert.equal((await f.request('save-location',{}, {...input,class_id:f.other.id})).statusCode,403);
+    for(const action of ['save-class','save-default-schedule','import','save-viewer','delete-data'])assert.equal((await f.request(action,{},input)).statusCode,403,action);
+    for(const extra of [{name:'hack'},{slug:'hack'},{role:'admin'},{auto_daily:false},{morning_open:'09:00'},{apply_current:'true'},{latitude:91},{longitude:-181},{radius:0},{max_accuracy:0}])assert.equal((await f.request('save-location',{}, {...input,...extra})).statusCode,400,JSON.stringify(extra));
+    const logs=(await f.db.query("SELECT * FROM audit_logs WHERE action='save_location' AND actor_id=$1",[f.viewer.user_id])).rows;assert.equal(logs.length,1);
+    await saveViewer(f.db,{operation:'assign',user_id:f.viewer.user_id,class_id:f.other.id},f.admin);
+    assert.equal((await f.request('classes')).json[0].can_edit_location,false);
+  }finally{await f.db.close();}
+});
+test('Áp dụng vị trí chỉ cập nhật phiên còn hoạt động, giữ lịch sử lượt gửi và kiểm tra thu hồi',async()=>{
+  const f=await fixture();try{
+    await saveViewer(f.db,{operation:'permissions',user_id:f.viewer.user_id,class_id:f.c.id,can_edit_location:true},f.admin);
+    await assert.rejects(()=>saveViewer(f.db,{operation:'permissions',user_id:f.viewer.user_id,class_id:f.c.id,can_edit_location:'true'},f.admin),e=>e.status===400);
+    await store.ensureDay(f.db,f.c,'2099-10-13');await store.ensureDay(f.db,f.c,'2099-10-14');await store.ensureDay(f.db,f.other,'2099-10-13');
+    await f.db.query("UPDATE sessions SET state='cancelled' WHERE class_id=$1 AND day='2099-10-14'",[f.c.id]);
+    const before=(await f.db.query('SELECT * FROM sessions ORDER BY id')).rows;
+    const attempts=(await f.db.query('SELECT * FROM attendance_attempts ORDER BY id')).rows;
+    const input={class_id:f.c.id,latitude:14,longitude:108,radius:200,max_accuracy:80,apply_current:true};
+    const saved=await f.request('save-location',{},input);assert.equal(saved.statusCode,200);assert.equal(saved.json.updated_sessions,2);
+    const after=(await f.db.query('SELECT * FROM sessions ORDER BY id')).rows;
+    for(let i=0;i<before.length;i++){
+      if(before[i].class_id===f.c.id&&String(before[i].day).includes('2099')&&before[i].state==='active'){assert.equal(Number(after[i].latitude),14);assert.equal(after[i].config_revision,saved.json.revision);assert.deepEqual(after[i].deadline_at,before[i].deadline_at);}
+      else assert.deepEqual(after[i],before[i]);
+    }
+    assert.deepEqual((await f.db.query('SELECT * FROM attendance_attempts ORDER BY id')).rows,attempts);
+    await store.ensureDay(f.db,(await f.db.query('SELECT * FROM classes WHERE id=$1',[f.c.id])).rows[0],'2099-10-15');
+    assert.ok((await f.db.query("SELECT * FROM sessions WHERE class_id=$1 AND day='2099-10-15'",[f.c.id])).rows.every(s=>Number(s.radius)===200));
+    const actor=(await f.db.query('SELECT * FROM admin_users WHERE user_id=$1',[f.viewer.user_id])).rows[0];
+    await require('../lib/permissions').authorize(f.db,actor,'save-location',new URL('http://localhost/api'),input);
+    await saveViewer(f.db,{operation:'permissions',user_id:f.viewer.user_id,class_id:f.c.id},f.admin);
+    await assert.rejects(()=>store.saveLocation(f.db,input,actor.user_id),e=>e.status===403);
+    await f.db.query('UPDATE class_viewers SET can_edit_location=true WHERE user_id=$1',[actor.user_id]);
+    await f.db.query('UPDATE admin_users SET enabled=false WHERE user_id=$1',[actor.user_id]);
+    await assert.rejects(()=>store.saveLocation(f.db,input,actor.user_id),e=>e.status===403);
   }finally{await f.db.close();}
 });

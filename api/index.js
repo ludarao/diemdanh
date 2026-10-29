@@ -8,7 +8,7 @@ const {previewImport,csv}=require('../lib/import');
 const {previewDeletion,deleteData}=require('../lib/delete-data');
 const {authorize,visibleClasses,roleOf}=require('../lib/permissions');
 const {listViewers,saveViewer,checkViewerAuth}=require('../lib/viewer-accounts');
-const mutationActions=new Set(['login','refresh','logout','attendance','preview-import','import','save-class','save-schedule','reconcile','review-reason','resolve-device','change-password','save-student','sync-roster','manual-attendance','delete-data','save-viewer','save-default-schedule']);
+const mutationActions=new Set(['login','refresh','logout','attendance','preview-import','import','save-class','save-schedule','reconcile','review-reason','resolve-device','change-password','save-student','sync-roster','manual-attendance','delete-data','save-viewer','save-default-schedule','save-location']);
 function createHandler(dependencies={}){
   return async function handler(req,res){
     res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
@@ -46,6 +46,7 @@ function createHandler(dependencies={}){
         case 'preview-import':return json(res,{...await previewImport(input),class_id:input.class_id||null});
         case 'import':return json(res,await store.importStudents(db,store.uuid(input.class_id),input.rows,input.mode,actor.user_id));
         case 'save-class':return json(res,await store.saveClass(db,input,actor.user_id));
+        case 'save-location':return json(res,await store.saveLocation(db,input,actor.user_id));
         case 'save-default-schedule':return json(res,await store.saveDefaultSchedule(db,input,actor.user_id));
         case 'save-schedule':return json(res,await store.saveSchedule(db,input,actor.user_id));
         case 'reconcile':return json(res,await store.reconcile(db,input,actor.user_id));

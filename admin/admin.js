@@ -12,9 +12,10 @@ const canManage=()=>state.role==='admin';
 const currentGroup=()=>state.classes.find(c=>c.id===state.classId);
 const canImport=()=>canManage()||!!currentGroup()?.can_import_roster;
 const canEditSchedule=()=>canManage()||!!currentGroup()?.can_edit_schedule;
-const canOpen=view=>canManage()||view==='dashboard'||view==='students'&&canImport()||view==='schedule'&&canEditSchedule();
+const canEditLocation=()=>canManage()||!!currentGroup()?.can_edit_location;
+const canOpen=view=>canManage()||view==='dashboard'||view==='students'&&canImport()||view==='schedule'&&canEditSchedule()||view==='location'&&canEditLocation();
 function applyPermissions(){
-  for(const b of document.querySelectorAll('.nav-item'))b.hidden=!canOpen(b.dataset.view);
+  for(const b of document.querySelectorAll('.nav-item'))b.hidden=!canOpen(b.dataset.view)||(canManage()&&b.dataset.view==='location');
   $('#exportButton').hidden=!canManage();$('#addStudentButton').hidden=!canManage();
   $('#cancelledScheduleLabel').hidden=!canManage();$('#scheduleForm').elements.cancelled.disabled=!canManage();
 }
@@ -166,10 +167,11 @@ function renderResults(){
 async function openView(view){
   if(!canOpen(view))view='dashboard';
   applyPermissions();
-  state.view=view;const titles={dashboard:'Tổng quan phiên',students:'Danh sách người tham gia',schedule:'Lịch & phiên điểm danh',settings:'Vị trí & cấu hình',data:'Quản lý dữ liệu',audit:'Nhật ký thay đổi',account:'Tài khoản',viewers:'Tài khoản quản lý nhóm'};
+  state.view=view;const titles={dashboard:'Tổng quan phiên',students:'Danh sách người tham gia',schedule:'Lịch & phiên điểm danh',location:'Vị trí điểm danh',settings:'Vị trí & cấu hình',data:'Quản lý dữ liệu',audit:'Nhật ký thay đổi',account:'Tài khoản',viewers:'Tài khoản quản lý nhóm'};
   updater.pause();
   $('#viewTitle').textContent=titles[view];for(const el of document.querySelectorAll('.view'))el.hidden=el.id!==`${view}View`;for(const el of document.querySelectorAll('.nav-item'))el.classList.toggle('active',el.dataset.view===view);
   if(view==='dashboard')await loadDashboard();if(view==='students')await loadStudents();if(view==='settings'){if(state.classes.length)fillSettings();else prepareNewClass();}if(view==='data')fillDataManagement();if(view==='schedule'){$('#scheduleDate').value=$('#dashboardDate').value;fillSchedule();fillDefaultSchedule();}if(view==='audit')await loadAudit();
+  if(view==='location')fillLocation();
   if(view==='viewers')await loadViewers();
   updateRefreshActivity();
 }
@@ -190,6 +192,7 @@ function fillSettings(){
   const form=$('#settingsForm');for(const el of form.elements){if(!el.name)continue;if(el.type==='checkbox')el.checked=el.name==='apply_current'?false:!!c[el.name];else el.value=c[el.name]??'';}
   $('#attendanceLink').textContent=`Liên kết người tham gia: ${location.origin}/?class=${c.slug}`;$('#locationInfo').textContent=`Phiên bản vị trí hiện tại: ${c.revision}.`;
 }
+function fillLocation(){const c=currentGroup();if(!c)return;const f=$('#locationForm');for(const name of ['latitude','longitude','radius','max_accuracy'])f.elements[name].value=c[name];f.elements.apply_current.checked=false;$('#managerLocationInfo').textContent=`Phiên bản vị trí hiện tại: ${c.revision}.`;}
 function fillDefaultSchedule(){const c=currentGroup();if(!c)return;for(const name of ['morning_open','morning_deadline','afternoon_open','afternoon_deadline'])$('#defaultScheduleForm').elements[name].value=c[name];}
 function fillSchedule(){
   const c=state.classes.find(c=>c.id===state.classId);if(!c)return;const form=$('#scheduleForm');
@@ -201,7 +204,7 @@ function fillSchedule(){
 }
 async function loadAudit(){
   const rows=await api('audit',null,state.classId?{class_id:state.classId}:{});
-  const names={save_default_schedule:'Đổi khung giờ mặc định',viewer_permissions:'Cập nhật quyền quản lý nhóm',import_students:'Nhập danh sách',save_class:'Sửa cài đặt nhóm',save_schedule:'Sửa lịch ngày',reconcile:'Đối chiếu tên / phiên',review_reason:'Duyệt lý do',resolve_device:'Xử lý trùng thiết bị',save_student:'Sửa người tham gia',sync_roster:'Đồng bộ danh sách phiên',manual_attendance:'Ghi nhận thủ công',repair_empty_roster:'Khôi phục danh sách phiên rỗng','clear-all':'Xóa toàn bộ dữ liệu','clear-class-attendance':'Xóa kết quả điểm danh của nhóm','delete-class':'Xóa nhóm điểm danh',viewer_create:'Cấp tài khoản người quản lý nhóm',viewer_assign:'Giao / đổi người quản lý nhóm',
+  const names={save_location:'Đổi vị trí điểm danh',save_default_schedule:'Đổi khung giờ mặc định',viewer_permissions:'Cập nhật quyền quản lý nhóm',import_students:'Nhập danh sách',save_class:'Sửa cài đặt nhóm',save_schedule:'Sửa lịch ngày',reconcile:'Đối chiếu tên / phiên',review_reason:'Duyệt lý do',resolve_device:'Xử lý trùng thiết bị',save_student:'Sửa người tham gia',sync_roster:'Đồng bộ danh sách phiên',manual_attendance:'Ghi nhận thủ công',repair_empty_roster:'Khôi phục danh sách phiên rỗng','clear-all':'Xóa toàn bộ dữ liệu','clear-class-attendance':'Xóa kết quả điểm danh của nhóm','delete-class':'Xóa nhóm điểm danh',viewer_create:'Cấp tài khoản người quản lý nhóm',viewer_assign:'Giao / đổi người quản lý nhóm',
     'viewer_set-enabled':'Khóa / mở tài khoản người quản lý nhóm','viewer_reset-password':'Cấp lại mật khẩu người quản lý nhóm'};
   $('#auditTable').innerHTML=table(['Thời điểm','Người thực hiện','Thao tác','Chi tiết'],rows.map(a=>[fmt(a.created_at),h(a.email||'Hệ thống'),h(names[a.action]||a.action),`<details><summary>Xem thay đổi</summary><pre>${h(JSON.stringify(a.details,null,2))}</pre></details>`]));
 }
@@ -209,12 +212,12 @@ async function loadViewers(){
   state.viewers=await api('viewers');
   $('#createViewerButton').disabled=!state.classes.length;
   $('#viewerAccounts').innerHTML=table(['Email','Nhóm được giao','Trạng thái','Thao tác'],state.viewers.map(v=>[
-    h(v.email),v.classes.map(c=>`${h(c.name)}<small>${c.can_import_roster?'Nhập danh sách · ':''}${c.can_edit_schedule?'Chỉnh lịch · ':''}Xem tổng quan</small>`).join(' · ')||'Chưa được giao nhóm',v.enabled?'Đang hoạt động':'Đã khóa',
+    h(v.email),v.classes.map(c=>`${h(c.name)}<small>${c.can_import_roster?'Nhập danh sách · ':''}${c.can_edit_schedule?'Chỉnh lịch · ':''}${c.can_edit_location?'Chỉnh vị trí · ':''}Xem tổng quan</small>`).join(' · ')||'Chưa được giao nhóm',v.enabled?'Đang hoạt động':'Đã khóa',
     `<div class="table-actions"><button data-viewer="assign" data-id="${h(v.user_id)}">Giao / đổi nhóm</button><button data-viewer="permissions" data-id="${h(v.user_id)}">Cấp quyền</button><button data-viewer="set-enabled" data-id="${h(v.user_id)}">${v.enabled?'Khóa tài khoản':'Mở khóa'}</button><button data-viewer="reset-password" data-id="${h(v.user_id)}">Cấp lại mật khẩu</button></div>`
   ]),'Chưa có tài khoản người quản lý nhóm.');
 }
 function viewerClassOptions(selected=''){return state.classes.map(c=>`<option value="${h(c.id)}" ${c.id===selected?'selected':''}>${h(c.name)}</option>`).join('');}
-function permissionFields(c={}){return `<label class="checkbox"><input type="checkbox" name="can_import_roster" ${c.can_import_roster?'checked':''}>Cho nhập và đồng bộ danh sách</label><label class="checkbox"><input type="checkbox" name="can_edit_schedule" ${c.can_edit_schedule?'checked':''}>Cho chỉnh lịch ngày và khung giờ mặc định</label>`;}
+function permissionFields(c={}){return `<label class="checkbox"><input type="checkbox" name="can_import_roster" ${c.can_import_roster?'checked':''}>Cho nhập và đồng bộ danh sách</label><label class="checkbox"><input type="checkbox" name="can_edit_schedule" ${c.can_edit_schedule?'checked':''}>Cho chỉnh lịch ngày và khung giờ mặc định</label><label class="checkbox"><input type="checkbox" name="can_edit_location" ${c.can_edit_location?'checked':''}>Cho chỉnh vị trí điểm danh</label>`;}
 function viewerDialog(operation,id=null){
   if(!canManage())return;
   const v=state.viewers.find(v=>v.user_id===id);
@@ -236,7 +239,7 @@ function viewerDialog(operation,id=null){
   }
   if(['create','assign'].includes(operation))body+=permissionFields();
   openDialog(title,body,async values=>{
-    if(['create','assign','permissions'].includes(operation))for(const name of ['can_import_roster','can_edit_schedule'])values[name]=$('#actionForm').elements[name].checked;
+    if(['create','assign','permissions'].includes(operation))for(const name of ['can_import_roster','can_edit_schedule','can_edit_location'])values[name]=$('#actionForm').elements[name].checked;
     await api('save-viewer',{...values,operation,...(id?{user_id:id}:{}),...(operation==='set-enabled'?{enabled:!v.enabled}:{})});
     closeDialog();await loadViewers();notice('Đã cập nhật tài khoản người quản lý nhóm.');return {handled:true};
   });
@@ -346,3 +349,6 @@ $('#passwordForm').addEventListener('submit',event=>{event.preventDefault();run(
 document.addEventListener('visibilitychange',()=>updateRefreshActivity(true));
 $('#dashboardDate').value=today();$('#scheduleDate').value=today();
 boot().catch(error=>{showLogin();if(error.status!==401)$('#loginError').textContent=error.message;});
+
+$('#locationForm').addEventListener('submit',event=>{event.preventDefault();run(event.submitter,async()=>{const groupId=state.classId;const form=event.target;const result=await api('save-location',{...Object.fromEntries(new FormData(form)),class_id:groupId,apply_current:form.elements.apply_current.checked});Object.assign(state.classes.find(c=>c.id===groupId),result);if(groupId===state.classId)fillLocation();notice(`Đã lưu vị trí. Đã cập nhật ${result.updated_sessions} phiên chưa kết thúc.`);});});
+$('#locateManagerButton').addEventListener('click',()=>{if(!navigator.geolocation){notice('Trình duyệt không hỗ trợ GPS.',true);return;}const button=$('#locateManagerButton'),groupId=state.classId;button.disabled=true;navigator.geolocation.getCurrentPosition(position=>{button.disabled=false;if(groupId!==state.classId)return;const f=$('#locationForm').elements;f.latitude.value=position.coords.latitude;f.longitude.value=position.coords.longitude;$('#managerLocationInfo').textContent=`Sai số GPS ±${Math.round(position.coords.accuracy)}m. Kiểm tra tọa độ rồi bấm Lưu vị trí.`;},error=>{button.disabled=false;notice(`Không lấy được GPS: ${error.message}`,true);},{enableHighAccuracy:true,timeout:12000,maximumAge:0});});

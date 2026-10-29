@@ -278,3 +278,10 @@ Giữ các từ chung đã phù hợp như Họ và tên, Đơn vị, Có mặt,
 Thực hiện cùng đợt bổ sung quyền ở mục 12: chốt bảng thuật ngữ → cập nhật API/thông báo và giao diện → cập nhật mẫu/tài liệu → kiểm thử quyền và đối chiếu bố cục. Kiểm tra nhãn dài ở màn hình nhỏ, đồng nhất cách gọi giữa admin/trang điểm danh/CSV, tương thích mẫu và URL cũ, và không còn hướng dẫn “chỉ xem” khi tài khoản đã được cấp quyền nhập/chỉnh lịch.
 
 Đánh giá: phần bổ sung chủ yếu là rà soát nội dung và QA giao diện. Việc đổi thuật ngữ không cần migration đổi tên dữ liệu; migration mới của mục 12 vẫn chỉ phục vụ cấp quyền. Đã chuẩn hóa câu chữ trong trang điểm danh, admin, API/thông báo, mẫu và tài liệu; giữ cấu trúc trang/CSS và URL cũ.
+
+## 14. Quyền chỉnh vị trí theo nhóm (29/10/2026 — đã triển khai)
+
+- Thêm quyền độc lập `can_edit_location`, mặc định tắt; admin bật/tắt theo tài khoản và nhóm đã giao.
+- Người được cấp quyền có trang Vị trí điểm danh: nhập tọa độ/lấy GPS hiện tại, chỉnh bán kính và sai số GPS tối đa; tùy chọn áp dụng cho phiên đang hoạt động, chưa kết thúc.
+- API riêng chỉ cập nhật GPS đúng nhóm, kiểm tra lại quyền trong transaction, tăng phiên bản cấu hình và ghi nhật ký. Giữ cấu hình khác, lịch giờ và thông tin các lượt đã gửi.
+- Migration 006 bổ sung cột, không cấp quyền trực tiếp Supabase và không tự mở quyền cho tài khoản cũ. Triển khai qua Git/Vercel sau khi áp dụng migration.
