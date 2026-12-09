@@ -86,23 +86,232 @@ Kết quả được quản lý ở `/admin` và lưu trong PostgreSQL, không g
 
 Các file `google_apps_script.js` và bản sao trong `downloads/` là tài liệu/mã cũ, không phải bước cấu hình của luồng PostgreSQL. Không cần tạo Google Sheet, triển khai Apps Script hoặc điền webhook Google để sử dụng bản này. Chưa có bộ nhập tự động lịch sử điểm danh từ Sheets; giữ bản xuất cũ để đối chiếu.
 
-## Chạy và triển khai
+## Triển khai chi tiết từ đầu
 
-Đọc [hướng dẫn cấu hình và cấp quyền](docs/HUONG_DAN_TRIEN_KHAI.md). Cần Node.js 22+.
+Luồng triển khai: **GitHub → Vercel (web + API Node.js) → Supabase (PostgreSQL + Auth)**. Các bước dưới đây dành cho nhánh `codex/postgres-admin-dashboard`, không cần Google Sheets hay Prisma.
+
+### Bước 1. Chuẩn bị và lấy đúng mã nguồn
+
+Cần tài khoản GitHub có quyền đọc repository, tài khoản Supabase, Vercel và máy tính cài Git cùng Node.js 22.x (kèm npm). Hướng dẫn dòng lệnh dưới đây dùng terminal macOS/Linux hoặc Git Bash trên Windows.
+
+Kiểm tra công cụ:
 
 ```bash
+git --version
+node --version
+npm --version
+```
+
+Lấy bản dashboard và cài thư viện:
+
+```bash
+git clone --branch codex/postgres-admin-dashboard --single-branch https://github.com/ludarao/diemdanh.git
+cd diemdanh
+git branch --show-current
 npm ci
 cp .env.example .env.local
-# Điền biến trong editor, không commit secrets.
+```
+
+Kết quả lệnh kiểm tra nhánh phải là `codex/postgres-admin-dashboard`. Giữ nguyên `package-lock.json` để cài đúng phiên bản thư viện. Nếu đã có checkout, lưu thay đổi đang làm trước khi chuyển nhánh; không clone đè vào thư mục đang dùng.
+
+### Bước 2. Tạo Supabase và lấy thông tin kết nối
+
+1. Vào [Supabase Dashboard](https://supabase.com/dashboard), tạo project và chọn vùng phù hợp nơi sử dụng.
+2. Đặt và lưu **mật khẩu database**. Đây là mật khẩu kết nối PostgreSQL, khác mật khẩu đăng nhập admin ứng dụng sẽ tạo ở bước 5.
+3. Chờ project sẵn sàng, mở **Connect**, chọn **Transaction pooler**, sao chép URI PostgreSQL. Dùng đúng host, port và user Supabase cung cấp; user shared pooler thường dạng `postgres.PROJECT_REF`, port thường là `6543`.
+4. Lấy **Project URL** và **publishable/anon key** của cùng project.
+5. Lấy khóa server **service_role** hoặc secret key server tương ứng để điền `SUPABASE_SERVICE_ROLE_KEY`. Khóa này phục vụ tạo/cấp lại mật khẩu tài khoản người quản lý nhóm; không dùng publishable/anon key thay thế.
+6. Chuẩn bị chứng chỉ CA nếu cần xác minh TLS theo cấu hình project.
+
+Tham khảo cách chọn kết nối tại [tài liệu Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres). Không tự đoán host hoặc dùng chuỗi kết nối của project khác.
+
+### Bước 3. Điền biến môi trường trên máy
+
+Mở `.env.local` bằng trình soạn thảo, thay mọi giá trị mẫu:
+
+```dotenv
+DATABASE_URL=postgresql://postgres.PROJECT_REF:MAT_KHAU_DA_URL_ENCODE@POOLER_HOST:6543/postgres
+SUPABASE_URL=https://PROJECT_REF.supabase.co
+SUPABASE_ANON_KEY=PUBLISHABLE_HOAC_ANON_KEY
+SUPABASE_SERVICE_ROLE_KEY=SERVICE_ROLE_HOAC_SECRET_KEY_SERVER
+APP_ORIGIN=http://localhost:3000
+DATABASE_SSL=strict
+PORT=3000
+# Nếu cần CA riêng, điền nội dung PEM hợp lệ:
+# DATABASE_CA_CERT=
+```
+
+| Biến | Cách điền / mục đích |
+| --- | --- |
+| `DATABASE_URL` | URI Transaction pooler từ Connect; thay mật khẩu database đã URL-encode. |
+| `SUPABASE_URL` | Project URL HTTPS của đúng project chứa database và Auth. |
+| `SUPABASE_ANON_KEY` | Publishable/anon key dùng cho luồng đăng nhập. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Khóa server cùng project, cần để cấp tài khoản/cấp lại mật khẩu quản lý nhóm. |
+| `APP_ORIGIN` | Origin duy nhất được phép gửi yêu cầu ghi; local dùng `http://localhost:3000`. |
+| `DATABASE_SSL` | Dùng `strict` để bật kiểm chứng chứng chỉ TLS. |
+| `DATABASE_CA_CERT` | Nội dung chứng chỉ CA PEM nếu chuỗi chứng chỉ kết nối cần CA riêng. |
+| `PORT` | Cổng server local; mặc định 3000, không cần đặt trên Vercel. |
+
+Chỉ URL-encode **phần mật khẩu** trong URI, không encode toàn bộ URI. Ví dụ ký tự `@` trong mật khẩu phải thành `%40`. Không giữ nguyên dấu ngoặc hoặc chữ mẫu trong giá trị thực tế.
+
+Bản `.env.example` đặt `DATABASE_SSL=require`; trong `lib/db.js`, chế độ này chỉ kiểm chứng chứng chỉ khi có `DATABASE_CA_CERT`. Hướng dẫn này dùng `strict` để yêu cầu kiểm chứng rõ ràng. Nếu lỗi chứng chỉ, cấu hình đúng CA thay vì tắt kiểm chứng. Bỏ tham số `sslmode` trong URI nếu nó ghi đè cấu hình TLS của ứng dụng.
+
+Giữ `.env.local` ngoài Git. Không đưa URI có mật khẩu, service-role key hoặc CA private key vào frontend, README, ảnh chụp hay báo lỗi. `DATABASE_CA_CERT` chỉ nhận chứng chỉ CA công khai, không phải private key.
+
+### Bước 4. Tạo bảng và phân quyền database
+
+Từ thư mục dự án, sau khi điền `.env.local`, chạy:
+
+```bash
 npm run migrate
+```
+
+Script chạy các file theo thứ tự và ghi lịch sử vào `schema_migrations`:
+
+| File | Nội dung |
+| --- | --- |
+| `001_core.sql` | Bảng dữ liệu, index và nhóm mặc định. |
+| `002_supabase_security.sql` | RLS, quyền truy cập và đăng ký bảng Realtime. |
+| `003_class_viewers.sql` | Vai trò admin/người quản lý và giao nhóm. |
+| `004_class_viewers_security.sql` | Giới hạn đọc theo vai trò và nhóm. |
+| `005_group_permissions.sql` | Quyền nhập danh sách và chỉnh lịch. |
+| `006_location_permission.sql` | Quyền chỉnh vị trí điểm danh. |
+
+Log thành công có `Applied:`; lần sau có thể có `Already applied:`. Kiểm tra trong Supabase SQL Editor:
+
+```sql
+SELECT version, applied_at
+FROM public.schema_migrations
+ORDER BY version;
+```
+
+Phải có đủ sáu phiên bản 001–006. Nếu không chạy được migration từ máy, có thể mở **SQL Editor** của Supabase và chạy toàn bộ từng file trong thư mục `migrations/`, theo đúng thứ tự trên. Không chỉ tạo bảng 001 rồi bỏ các bước phân quyền.
+
+`npm run build` **không chạy migration**. Khi nâng cấp một database đã dùng, sao lưu trước rồi chạy `npm run migrate`; script bỏ qua phiên bản đã áp dụng.
+
+### Bước 5. Tạo tài khoản admin đầu tiên
+
+1. Trong Supabase mở **Authentication → Users**, tạo tài khoản email/mật khẩu. Hoàn thành xác nhận email theo luồng quản trị Supabase.
+2. Sao chép **User UID** của tài khoản.
+3. Mở **SQL Editor**, thay UID và email trong câu SQL sau bằng tài khoản thực tế rồi chạy:
+
+```sql
+INSERT INTO public.admin_users (user_id, email, role, enabled)
+VALUES ('USER_UID_CUA_BAN', 'EMAIL_CUA_BAN', 'admin', true)
+ON CONFLICT (user_id) DO UPDATE
+SET email = excluded.email,
+    role = 'admin',
+    enabled = true;
+```
+
+4. Chỉ chạy SQL này cho tài khoản thực sự được giao quyền quản trị toàn hệ thống. Tài khoản có trong Authentication nhưng chưa được cấp quyền trong `admin_users` sẽ không vào được dashboard.
+5. Nếu chỉ cấp tài khoản thủ công, tắt đăng ký công khai trong cấu hình Supabase Auth. Học viên điểm danh qua trang công khai không cần tài khoản Auth.
+
+Ứng dụng không có email hay mật khẩu admin mặc định. Không dùng khóa API hoặc mật khẩu database để đăng nhập `/admin`.
+
+### Bước 6. Kiểm tra trên máy trước khi deploy
+
+```bash
 npm test
 npm run build
 npm run dev
 ```
 
-Trang điểm danh: `http://localhost:3000/`. Admin/quản lý nhóm: `http://localhost:3000/admin`.
+Mở:
 
-Cần migrations 001–006. Bản đang nâng cấp cần chạy đủ `005_group_permissions.sql` và `006_location_permission.sql`; các quyền mới mặc định tắt. Admin mở **Tài khoản quản lý nhóm → Cấp quyền** để bật cho tài khoản hiện có. Không cần khóa mới cho việc cấp thêm quyền; `SUPABASE_SERVICE_ROLE_KEY` ở server dùng để tạo/cấp lại mật khẩu tài khoản.
+- Trang điểm danh: [http://localhost:3000/](http://localhost:3000/).
+- Trang quản trị: [http://localhost:3000/admin](http://localhost:3000/admin).
+
+Đăng nhập admin, kiểm tra tải nhóm, danh sách và cấu hình. Nếu bạn mở bằng `127.0.0.1` thay vì `localhost`, origin sẽ khác; dùng đúng URL đã đặt trong `APP_ORIGIN`. Khi đổi `.env.local`, dừng server bằng `Ctrl+C` rồi chạy lại `npm run dev`.
+
+Không dùng `npx serve .` cho bản này: hosting tĩnh không chạy API. Bộ test cục bộ cũng không thay thế kiểm tra kết nối Supabase thực tế hoặc đo tải production.
+
+### Bước 7. Cấu hình project Vercel
+
+1. Đăng nhập [Vercel](https://vercel.com), chọn **Add New → Project**, import repository `ludarao/diemdanh`. Nếu đã có project, dùng project hiện tại.
+2. Trong cấu hình Git/môi trường Production của project, đặt **Production Branch** thành `codex/postgres-admin-dashboard`. Không để `main` khi nhánh đó còn là bản Google Sheets. Kiểm tra branch và commit của deployment trước khi đưa vào sử dụng.
+3. Đặt **Root Directory** là thư mục gốc repository, nơi có `package.json`, `api/` và `vercel.json`; không chọn `downloads/` hay `dist/`.
+4. Chọn **Framework Preset: Other** và Node.js **22.x**.
+5. Kiểm tra cấu hình build:
+
+| Thiết lập | Giá trị |
+| --- | --- |
+| Install Command | `npm ci` |
+| Build Command | `npm run build` |
+| Output Directory | `dist` |
+
+`vercel.json` đã cấu hình build, output và rewrite cho `/api`, `/admin`. Giữ file này trong repository. Cần deploy toàn bộ dự án để Vercel tạo API Function, không chỉ tải thư mục `dist/` lên hosting tĩnh.
+
+Tên/vị trí mục cài đặt có thể thay đổi theo giao diện Vercel; xem [tài liệu triển khai Git](https://vercel.com/docs/git).
+
+### Bước 8. Thêm biến môi trường Production
+
+Trong **Settings → Environment Variables**, tạo các biến sau cho **Production**:
+
+```text
+DATABASE_URL
+SUPABASE_URL
+SUPABASE_ANON_KEY
+SUPABASE_SERVICE_ROLE_KEY
+APP_ORIGIN
+DATABASE_SSL
+DATABASE_CA_CERT     (nếu cần CA riêng)
+```
+
+Điền cùng thông tin Supabase đã kiểm tra trên máy; `DATABASE_SSL=strict`. Với `DATABASE_CA_CERT`, dán nội dung PEM thực tế, giữ xuống dòng, không dán đường dẫn file.
+
+Đặt `APP_ORIGIN` bằng đúng origin website chính thức, ví dụ:
+
+```text
+https://diemdanh-gps.vercel.app
+```
+
+Nếu triển khai project riêng, thay bằng domain của project đó. Không thêm `/admin`, query hoặc dấu `/` cuối. Nếu chưa biết domain trước lần deploy đầu, lấy URL sau lần deploy, cập nhật biến rồi redeploy trước khi thử đăng nhập/gửi dữ liệu.
+
+Không cần tạo `PORT` trên Vercel. Không thêm tiền tố public cho các khóa server. File `.env.local` trên máy không tự thay thế biến Production của Vercel.
+
+Với Preview, cấu hình biến riêng và database/Auth thử nghiệm riêng; `APP_ORIGIN` phải khớp URL preview được dùng. Không sao chép biến Production sang Preview để thử với dữ liệu học viên thật.
+
+### Bước 9. Deploy và xác nhận hoạt động
+
+1. Deploy từ đúng nhánh dashboard. Chờ trạng thái **Ready**.
+2. Nếu vừa thay biến môi trường, vào **Deployments** và redeploy bản mới nhất của đúng nhánh. Biến mới chỉ có hiệu lực với deployment mới theo [tài liệu Vercel](https://vercel.com/docs/environment-variables).
+3. Mở domain chính thức, kiểm tra trang điểm danh và `/admin`.
+4. Đăng nhập admin và kiểm tra **Vị trí & cấu hình**. Chọn tọa độ thực tế, bán kính, sai số GPS và giờ điểm danh; không dùng nguyên tọa độ mẫu nếu khác nơi tổ chức.
+5. Nhập danh sách thử, mở một phiên thử, lấy liên kết `/?class=ma-nhom` để thử đúng nhóm.
+6. Gửi có mặt hợp lệ, gửi tên sai, báo lý do và thử tọa độ ngoài bán kính. Xác nhận dữ liệu xuất hiện đúng trên dashboard; tên sai phải cần đối chiếu, GPS ngoài phạm vi phải bị từ chối cho có mặt.
+7. Kiểm tra cấp tài khoản quản lý nhóm và quyền của từng nhóm. Có thể dùng **Kiểm tra kết nối Supabase** trước khi cấp tài khoản.
+8. Thử xuất CSV và kiểm tra nhật ký. Chỉ chia sẻ QR chính thức khi nhóm thử hoạt động đúng.
+
+Để kiểm tra Realtime, mở dashboard ở hai cửa sổ và gửi lượt thử. Migration 002 đăng ký các bảng liên quan vào publication khi có `supabase_realtime`. Nếu Realtime chưa kết nối, dashboard vẫn có cơ chế tải lại dự phòng; không coi thiếu Realtime là mất dữ liệu nếu bấm **Làm mới** vẫn thấy lượt gửi.
+
+### Bước 10. Dùng domain riêng và cập nhật phiên bản
+
+- Thêm domain trong cấu hình Vercel, hoàn thành DNS và đợi HTTPS hoạt động.
+- Đổi `APP_ORIGIN` sang origin domain chính thức rồi redeploy. Chia sẻ lại đúng domain đó; URL alias khác có thể xem trang nhưng yêu cầu ghi bị chặn nếu origin không khớp.
+- Khi cập nhật mã, lấy thay đổi của nhánh dashboard, chạy kiểm tra, sao lưu và áp dụng migration mới nếu có, rồi deploy. Không chạy lệnh xóa dữ liệu để sửa lỗi migration.
+- Rollback mã trên Vercel không tự rollback database. Kiểm tra tương thích schema trước khi quay về bản cũ.
+- Giữ bản sao lưu database ngoài bản xuất CSV; lịch sử Google Sheets cũ cần được giữ riêng vì app chưa có bộ nhập tự động lịch sử đó.
+
+### Xử lý lỗi triển khai
+
+| Biểu hiện | Cách kiểm tra |
+| --- | --- |
+| Website vẫn hiện bản Google Sheets | Kiểm tra Production Branch, commit deployment và domain đang trỏ tới; phải là nhánh dashboard. |
+| `npm ci` hoặc build lỗi | Dùng Node.js 22.x, giữ lockfile, kiểm tra Root Directory và log build. |
+| `/admin` hoặc `/api` trả 404 | Deploy toàn bộ repo, giữ `vercel.json`; không chỉ upload `dist/`. |
+| Chưa cấu hình database/Auth | Kiểm tra tên biến, phạm vi Production/Preview rồi redeploy. |
+| Database không kết nối | Kiểm tra project đang hoạt động, URI pooler, user, mật khẩu URL-encode, TLS/CA và network restrictions. |
+| Lỗi chứng chỉ TLS | Kiểm tra CA và hostname đúng; không đổi sang `no-verify` để che lỗi. |
+| Không thấy bảng / cột quyền | Kiểm tra `schema_migrations` có đủ 001–006 và ứng dụng kết nối đúng database. |
+| Email/mật khẩu không đúng | Kiểm tra tài khoản Auth, xác nhận email, mật khẩu và project của `SUPABASE_URL`. |
+| Tài khoản chưa có quyền truy cập | Kiểm tra UID trong `admin_users`, `enabled=true`, vai trò `admin`. |
+| Yêu cầu không đến từ ứng dụng này | So URL đang mở với `APP_ORIGIN`; sửa đúng môi trường rồi redeploy. |
+| Không cấp được tài khoản quản lý | Kiểm tra service-role/secret key đúng project, migration đủ và nút kiểm tra kết nối Supabase. |
+| GPS không hoạt động trên điện thoại | Dùng HTTPS, bật định vị và quyền vị trí cho đúng website, sau đó Quét lại. |
+| Dữ liệu chưa tự hiện | Bấm Làm mới, kiểm tra đúng nhóm/ngày/phiên; xem trạng thái Realtime hoặc polling. |
+
+Khi cần chẩn đoán thêm, xem **Build Logs** hoặc log API Function trong Vercel và Auth/database logs trong Supabase. Chỉ chia sẻ mã lỗi và nội dung đã che khóa, mật khẩu, thông tin học viên. Hướng dẫn chuyên sâu: [cấu hình và cấp quyền](docs/HUONG_DAN_TRIEN_KHAI.md).
 
 ## Dữ liệu và tương thích
 
